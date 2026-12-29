@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 namespace DramaLlama\MindPoisoning4;
 
+use Chim\Core\DbManager\Dao\SentimentDecisionCacheDAO;
+use Chim\Drivers\Llm\Drivers\DecisionModelDriver;
+use Chim\Drivers\Llm\Exception\DriverRequestException;
+use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\PluginManager\Api\PluginContext;
 use Chim\Managers\SentimentManager\SentimentManager;
+use Chim\Workers\Sentiments\SentimentWorker;
 use JsonException;
 use RuntimeException;
 use Throwable;
@@ -29,17 +35,19 @@ class NativeBridge
         return $this->context;
     }
 
-    /** @return array{enabled: bool, overhearing: bool, injectPromptSection: bool}|null */
+    /** @return array{enabled: bool, overhearing: bool, injectPromptSection: bool, judgmentMode: 'decision'|'llm'}|null */
     public function controls(): ?array
     {
         try {
             $enabled = $this->context->setting('enabled');
             $overhearing = $this->context->setting('overhearing');
             $injectPromptSection = $this->context->setting('inject_prompt_section');
+            $judgmentMode = $this->context->setting('judgment_mode');
         } catch (Throwable) {
             return null;
         }
-        if (!is_bool($enabled) || !is_bool($overhearing) || !is_bool($injectPromptSection)) {
+        if (!is_bool($enabled) || !is_bool($overhearing) || !is_bool($injectPromptSection)
+            || ($judgmentMode !== 'decision' && $judgmentMode !== 'llm')) {
             return null;
         }
 
@@ -47,6 +55,7 @@ class NativeBridge
             'enabled' => $enabled,
             'overhearing' => $overhearing,
             'injectPromptSection' => $injectPromptSection,
+            'judgmentMode' => $judgmentMode,
         ];
     }
 
@@ -217,6 +226,78 @@ class NativeBridge
             self::MODEL_SETTING,
             ['max_tokens' => self::MODEL_MAX_TOKENS, 'temperature' => 0.2, 'json' => true]
         );
+    }
+
+    /**
+     * Calls CHIM 4's DecisionModelDriver::askMany() with SentimentDecisionCacheDAO caching.
+     *
+     * @param array<string, mixed> $state
+     * @param array<string, array<string, mixed>> $questions
+     * @return array<string, array<string, mixed>>
+     */
+    public function judgeDecision(array $state, array $questions): array
+    {
+        $connectorId = $this->resolveDecisionConnectorId();
+        if ($connectorId === null) {
+            throw new RuntimeException('decision_connector_missing');
+        }
+
+        $driver = LLMWrapper::forDecisionConnectorId($connectorId);
+        $stateJson = '';
+        $body = '';
+        $current = $state;
+        for ($attempt = 0; $attempt < 6; $attempt++) {
+            $stateJson = json_encode((object) $current, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            try {
+                $body = $driver->previewBody($stateJson, $questions);
+                break;
+            } catch (DriverRequestException $exception) {
+                if (!str_starts_with($exception->getMessage(), DecisionModelDriver::STATE_TOO_LARGE) || $attempt === 5) {
+                    throw $exception;
+                }
+                if (is_string($current['utterance'] ?? null) && strlen($current['utterance']) > 250) {
+                    $current['utterance'] = mb_strcut($current['utterance'], 0, max(250, (int) floor(strlen($current['utterance']) * 0.6)), 'UTF-8');
+                } elseif (is_array($current['listener'] ?? null) && is_string($current['listener']['personality'] ?? null) && strlen($current['listener']['personality']) > 0) {
+                    $current['listener']['personality'] = '';
+                } else {
+                    throw $exception;
+                }
+            }
+        }
+
+        $key = hash('sha256', $body);
+        $cached = SentimentDecisionCacheDAO::find($key);
+        if (is_array($cached['answers'] ?? null)) {
+            return $cached['answers'];
+        }
+
+        $answers = $driver->askMany($stateJson, $questions, 45.0, 131072, 'decision.plugin.mind_poisoning');
+        SentimentDecisionCacheDAO::store($key, $driver->getModel(), ['answers' => $answers]);
+
+        return $answers;
+    }
+
+    private function resolveDecisionConnectorId(): ?int
+    {
+        try {
+            $selected = $this->context->setting('decision_connector');
+        } catch (Throwable) {
+            $selected = 0;
+        }
+        if (is_int($selected) && $selected > 0) {
+            $usable = ConfigManager::usableDecisionConnectorId($selected);
+            if ($usable !== null) {
+                return $usable;
+            }
+        }
+
+        $config = new ConfigManager();
+        $fromSentiments = SentimentWorker::connectorId($config);
+        if ($fromSentiments !== null) {
+            return $fromSentiments;
+        }
+
+        return ConfigManager::usableDecisionConnectorId($config->decisionConnectorId(ConfigManager::LLM_DECISIONS));
     }
 
     /** @param array<string, scalar> $fields */

@@ -1,6 +1,6 @@
 # Mind Poisoning for CHIM 4
 
-Lean CHIM `v4.0.0-beta.1` plugin (`mind-poisoning` `0.2.0-beta.2`) that updates an NPC's native CHIM 4 sentiment snapshots from:
+Lean CHIM `v4.0.0-beta.1` plugin (`mind-poisoning` `0.2.0-beta.3`) that updates an NPC's native CHIM 4 sentiment snapshots from:
 
 1. Eligible spoken gossip (NPC-to-NPC gossip about the Player or other NPCs, plus direct Player speech about NPCs; optional overhearing defaults off).
 2. Registered NPC self-reflections (`ReflectionService`), supporting both standard scoped Director requests (`multichat` 1 or 2, `conversation_id`, `connection_epoch`, `generations`, `scene_line`) and fallback requests without scope fields, plus direct solo reflections (`ReflectionService::evaluateReflection()`) backed by the hidden `plugin.mind-poisoning.solo_reflection` anchor event.
@@ -13,3 +13,4 @@ Lean CHIM `v4.0.0-beta.1` plugin (`mind-poisoning` `0.2.0-beta.2`) that updates 
 - `native-reconcile` (60s interval) reconciles NPC pairs with fade consistency (`SentimentEngine::vectorAt`), preserves mixed/external NPC snapshots (such as `bgl-sentiments-bridge` evaluations) and `state.cursor` without rebuilding or deleting them, and re-applies surviving Player deltas after Core recalculation or queues recalculation when a pruned future contribution remains on a mixed snapshot.
 - `save.loaded` and `playthrough.deleted` prune obsolete `mp_judgments` and stale pending reflections.
 - Learning (`enabled`) and overhearing (`overhearing`) default off; `inject_prompt_section` defaults on and can be turned off if another plugin already injects native NPC sentiments.
+- `judgment_mode` selects between `"decision"` (default — CHIM's fast `DecisionModelDriver::askMany()` using `decision_connector`, falling back to CHIM's Sentiments or global Decisions connector, cached in `tmp_sentiment_decision_cache`) and `"llm"` (regular chat model using `llm_connector`).

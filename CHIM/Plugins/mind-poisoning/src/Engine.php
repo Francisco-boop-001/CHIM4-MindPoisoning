@@ -161,7 +161,8 @@ final class Engine
             $expectedPairs,
             $spansByPair,
             array_column($listeners, 'route', 'ownerId'),
-            false
+            false,
+            $controls['judgmentMode']
         );
     }
 
@@ -245,6 +246,8 @@ final class Engine
             'candidates' => $candidates,
         ]];
 
+        $judgmentMode = $this->bridge->controls()['judgmentMode'] ?? 'decision';
+
         return $this->runJudgmentAndStore(
             $playthroughId,
             $sourceEventId,
@@ -256,7 +259,8 @@ final class Engine
             $expectedPairs,
             $spansByPair,
             [$ownerId => 'reflection'],
-            true
+            true,
+            $judgmentMode
         ) ? 'accepted' : 'evaluation_failed';
     }
 
@@ -328,6 +332,7 @@ final class Engine
      * @param list<array{ownerId: int, targetKind: 'npc'|'player', targetCharacterId: int|null}> $expectedPairs
      * @param array<string, list<array{offset: int, length: int}>> $spansByPair
      * @param array<int, 'direct'|'overheard'|'reflection'> $routeByOwner
+     * @param 'decision'|'llm' $judgmentMode
      */
     private function runJudgmentAndStore(
         string $playthroughId,
@@ -341,42 +346,70 @@ final class Engine
         array $spansByPair,
         array $routeByOwner,
         bool $registeredReflection,
+        string $judgmentMode,
     ): bool {
-        try {
-            $messages = NativeJudgmentPolicy::messages($text, $listeners, $speaker, $registeredReflection);
-            $raw = $this->bridge->judge($messages);
-        } catch (Throwable) {
-            $this->bridge->log('model_failed', ['event' => $sourceEventId], Logger::WARN);
-            return false;
-        }
-
-        $parseReason = null;
-        $parsed = NativeJudgmentPolicy::parse($raw, $expectedPairs, $text, $parseReason);
-        if ($parsed === null) {
-            $this->bridge->log($parseReason ?? 'model_schema_invalid', ['event' => $sourceEventId], Logger::WARN);
-            return false;
-        }
-
         $byOwner = [];
-        foreach ($parsed as $row) {
-            $ownerId = (int) $row['owner_id'];
-            $targetKind = (string) $row['target_kind'];
-            $targetId = $targetKind === 'player' ? null : (int) $row['target_character_id'];
-            $mentioned = (bool) $row['mentioned'];
-            $delta = $row['delta'];
-            if ($mentioned) {
-                $spans = $spansByPair[self::pairKey($ownerId, $targetKind, $targetId)] ?? [];
-                if (!Policy::evidenceCoversSubject($text, (string) $row['evidence'], $spans)) {
-                    $mentioned = false;
-                    $delta = [];
+        if ($judgmentMode === 'decision') {
+            foreach ($listeners as $listener) {
+                $ownerId = (int) $listener['ownerId'];
+                $route = (string) ($routeByOwner[$ownerId] ?? $listener['route'] ?? 'direct');
+                foreach ($listener['candidates'] as $candidate) {
+                    $targetKind = (string) $candidate['targetKind'];
+                    $targetId = $targetKind === 'player' ? null : (int) $candidate['targetCharacterId'];
+                    try {
+                        $state = DecisionJudgmentPolicy::state($text, $listener, $candidate, $speaker, $registeredReflection);
+                        $questions = DecisionJudgmentPolicy::questions((string) $listener['ownerName'], (string) $candidate['name'], $route, $registeredReflection);
+                        $answers = $this->bridge->judgeDecision($state, $questions);
+                    } catch (Throwable $error) {
+                        $reason = $error->getMessage() === 'decision_connector_missing' ? 'decision_connector_missing' : 'decision_failed';
+                        $this->bridge->log($reason, ['event' => $sourceEventId, 'owner' => $ownerId], Logger::WARN);
+                        return false;
+                    }
+                    $parsed = DecisionJudgmentPolicy::parse($answers, $route);
+                    $byOwner[$ownerId][] = [
+                        'target_kind' => $targetKind,
+                        'target_character_id' => $targetId,
+                        'mentioned' => $parsed['mentioned'],
+                        'delta' => $parsed['delta'],
+                    ];
                 }
             }
-            $byOwner[$ownerId][] = [
-                'target_kind' => $targetKind,
-                'target_character_id' => $targetId,
-                'mentioned' => $mentioned,
-                'delta' => $delta,
-            ];
+        } else {
+            try {
+                $messages = NativeJudgmentPolicy::messages($text, $listeners, $speaker, $registeredReflection);
+                $raw = $this->bridge->judge($messages);
+            } catch (Throwable) {
+                $this->bridge->log('model_failed', ['event' => $sourceEventId], Logger::WARN);
+                return false;
+            }
+
+            $parseReason = null;
+            $parsed = NativeJudgmentPolicy::parse($raw, $expectedPairs, $text, $parseReason);
+            if ($parsed === null) {
+                $this->bridge->log($parseReason ?? 'model_schema_invalid', ['event' => $sourceEventId], Logger::WARN);
+                return false;
+            }
+
+            foreach ($parsed as $row) {
+                $ownerId = (int) $row['owner_id'];
+                $targetKind = (string) $row['target_kind'];
+                $targetId = $targetKind === 'player' ? null : (int) $row['target_character_id'];
+                $mentioned = (bool) $row['mentioned'];
+                $delta = $row['delta'];
+                if ($mentioned) {
+                    $spans = $spansByPair[self::pairKey($ownerId, $targetKind, $targetId)] ?? [];
+                    if (!Policy::evidenceCoversSubject($text, (string) $row['evidence'], $spans)) {
+                        $mentioned = false;
+                        $delta = [];
+                    }
+                }
+                $byOwner[$ownerId][] = [
+                    'target_kind' => $targetKind,
+                    'target_character_id' => $targetId,
+                    'mentioned' => $mentioned,
+                    'delta' => $delta,
+                ];
+            }
         }
 
         $ok = true;

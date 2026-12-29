@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json",
   "id": "mind-poisoning",
   "name": "Mind Poisoning",
-  "version": "0.2.0-beta.2",
+  "version": "0.2.0-beta.3",
   "description": "Updates a listener's native CHIM 4 feelings from eligible spoken gossip and registered self-reflections.",
   "authors": [
     {
@@ -56,11 +56,36 @@
       "label": "Inject NPC Feelings In Prompt",
       "description": "Add Mind Poisoning's NPC-to-NPC feelings section to dialogue prompts. Turn off if another plugin (such as BGL Sentiments Bridge) already injects native NPC sentiments."
     },
+    "judgment_mode": {
+      "type": "enum",
+      "default": "decision",
+      "options": ["decision", "llm"],
+      "option_labels": {
+        "decision": "Decisions Model (Fast & Cheap)",
+        "llm": "Chat LLM (Regular Model)"
+      },
+      "label": "Judgment Model Type",
+      "description": "Use CHIM's fast Decisions model (recommended) or a regular chat LLM to judge gossip and reflections."
+    },
+    "decision_connector": {
+      "type": "decision_connector",
+      "default": 0,
+      "label": "Decisions Connector",
+      "description": "Choose the Decisions connector for judgments. Zero uses CHIM's Sentiments or global Decisions connector.",
+      "visible_if": {
+        "setting": "judgment_mode",
+        "equals": "decision"
+      }
+    },
     "llm_connector": {
       "type": "llm_connector",
       "default": 0,
-      "label": "Mind Poisoning Model",
-      "description": "Choose the model for claim judgments. Zero uses CHIM's dialogue connector."
+      "label": "Chat Model",
+      "description": "Choose the chat model for claim judgments. Zero uses CHIM's dialogue connector.",
+      "visible_if": {
+        "setting": "judgment_mode",
+        "equals": "llm"
+      }
     }
   }
 }
