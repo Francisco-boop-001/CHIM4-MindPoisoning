@@ -22,7 +22,6 @@ use Throwable;
 class NativeBridge
 {
     private const MAX_CATALOG_NPCS = 4096;
-    private const CATALOG_PAGE_SIZE = 500;
     private const MODEL_SETTING = 'llm_connector';
     private const MODEL_MAX_TOKENS = 4096;
 
@@ -150,27 +149,36 @@ class NativeBridge
         ];
     }
 
-    /** @return list<array{characterId: int, name: string}> */
+    /** @return list<array{characterId: int, name: string, hasActor: bool}> */
     public function catalog(): array
     {
-        $catalog = [];
-        for ($offset = 0; $offset <= self::MAX_CATALOG_NPCS; $offset += self::CATALOG_PAGE_SIZE) {
-            $page = $this->context->core()->npcs()->list('', self::CATALOG_PAGE_SIZE, $offset);
-            foreach ($page as $row) {
-                if (is_array($row) && is_int($row['characterId'] ?? null) && $row['characterId'] > 0
-                    && is_string($row['name'] ?? null) && trim($row['name']) !== '') {
-                    $catalog[] = ['characterId' => $row['characterId'], 'name' => trim($row['name'])];
-                }
-            }
-            if (count($page) < self::CATALOG_PAGE_SIZE) {
-                return $catalog;
-            }
-            if (count($catalog) > self::MAX_CATALOG_NPCS) {
-                throw new RuntimeException('catalog_limit');
-            }
+        $rows = $this->context->database()->fetchAll(
+            'SELECT n.character_id, n.canonical_name, '
+            . 'CASE WHEN EXISTS (SELECT 1 FROM core_npc_actor a WHERE a.character_id = n.character_id) '
+            . 'THEN 1 ELSE 0 END AS has_actor '
+            . 'FROM core_npc n ORDER BY lower(n.canonical_name), n.character_id LIMIT ?',
+            [self::MAX_CATALOG_NPCS + 1]
+        );
+        if (count($rows) > self::MAX_CATALOG_NPCS) {
+            throw new RuntimeException('catalog_limit');
         }
 
-        throw new RuntimeException('catalog_limit');
+        $catalog = [];
+        foreach ($rows as $row) {
+            $characterId = self::positiveInt($row['character_id'] ?? null);
+            $name = $row['canonical_name'] ?? null;
+            if ($characterId === null || !is_string($name) || trim($name) === '') {
+                continue;
+            }
+            $hasActor = match ($row['has_actor'] ?? null) {
+                true, 1, '1' => true,
+                false, 0, '0' => false,
+                default => throw new RuntimeException('catalog_row_invalid'),
+            };
+            $catalog[] = ['characterId' => $characterId, 'name' => trim($name), 'hasActor' => $hasActor];
+        }
+
+        return $catalog;
     }
 
     /** @return array{characterId: int, name: string, personality: string}|null */

@@ -20,6 +20,12 @@ final class Policy
         'king', 'lady', 'lord', 'madam', 'master', 'miss', 'mister', 'mrs', 'priest', 'queen', 'sir', 'thane',
     ];
     private const ARTICLES = ['a', 'an', 'the'];
+    private const GENERIC_FIRST_NAMES = [
+        'bandit', 'beggar', 'black', 'boy', 'boys', 'carrier', 'child', 'children', 'courier', 'dark', 'girl', 'girls',
+        'horse', 'horses', 'hunter', 'hunters', 'letter', 'mage', 'mages', 'man', 'men', 'merchant', 'merchants', 'old',
+        'red', 'soldier', 'soldiers', 'stranger', 'strangers', 'traveler', 'travelers', 'traveller', 'travellers',
+        'white', 'woman', 'women', 'young',
+    ];
 
     /** @return list<array{subjectId: int, name: string}> */
     public static function subjects(string $text, array $catalog, array $excludedIds = [], array $playerNames = []): array
@@ -198,14 +204,22 @@ final class Policy
 
         $npcAliases = [];
         $fullAtStart = [];
+        $playerKeys = self::playerNameKeys($playerNames);
         foreach ($catalog as $row) {
             if (!is_array($row) || !is_int($row['characterId'] ?? null) || $row['characterId'] < 1
                 || !is_string($row['name'] ?? null) || trim($row['name']) === '' || !self::utf8($row['name'])) {
                 continue;
             }
             $name = trim($row['name']);
-            foreach (self::identityKeys($name)['keys'] as $key) {
-                $npcAliases[$key] = true;
+            $identity = self::identityKeys($name);
+            $actorless = ($row['hasActor'] ?? null) === false;
+            if (!$actorless) {
+                foreach ($identity['keys'] as $key) {
+                    $npcAliases[$key] = true;
+                }
+            }
+            if ($actorless && isset($playerKeys[$identity['fullKey']])) {
+                continue;
             }
             foreach (self::nameSpans($text, $name) as $span) {
                 self::recordFullSpan($fullAtStart, $span, $row['characterId']);
@@ -466,7 +480,7 @@ final class Policy
     private static function identityKeys(string $name): array
     {
         $parts = preg_split('/\s+/u', $name) ?: [];
-        while (count($parts) > 1 && self::isAliasStopword(self::nameKey($parts[0]))) {
+        while (count($parts) > 1 && self::isLeadingTitleOrArticle(self::nameKey($parts[0]))) {
             array_shift($parts);
         }
         $first = $parts[0] ?? '';
@@ -512,6 +526,11 @@ final class Policy
     }
 
     private static function isAliasStopword(string $key): bool
+    {
+        return self::isLeadingTitleOrArticle($key) || in_array($key, self::GENERIC_FIRST_NAMES, true);
+    }
+
+    private static function isLeadingTitleOrArticle(string $key): bool
     {
         return in_array($key, self::TITLES, true) || in_array($key, self::ARTICLES, true);
     }
