@@ -16,8 +16,12 @@ final class Policy
     private const AMBIGUOUS_RESERVATION_ID = -1;
 
     private const TITLES = [
-        'captain', 'chief', 'commander', 'count', 'doctor', 'general', 'guard', 'housecarl', 'jarl',
-        'king', 'lady', 'lord', 'madam', 'master', 'miss', 'mister', 'mrs', 'priest', 'queen', 'sir', 'thane',
+        'abbot', 'ambassador', 'arch-mage', 'archmage', 'aunt', 'baron', 'baroness', 'brother', 'captain', 'chief',
+        'commander', 'count', 'doctor', 'duchess', 'duke', 'elder', 'emperor', 'empress', 'father', 'general', 'guard',
+        'harbinger', 'housecarl', 'jarl', 'king', 'knight', 'lady', 'legate', 'lieutenant', 'listener', 'lord', 'madam',
+        'master', 'miss', 'mister', 'mistress', 'monk', 'mother', 'mr', 'mr.', 'mrs', 'mrs.', 'ms', 'ms.', 'nun',
+        'priest', 'priestess', 'prince', 'princess', 'queen', 'saint', 'ser', 'sergeant', 'sir', 'sister', 'speaker',
+        'steward', 'thane', 'uncle', 'warden',
     ];
     private const ARTICLES = ['a', 'an', 'the'];
     private const GENERIC_FIRST_NAMES = [

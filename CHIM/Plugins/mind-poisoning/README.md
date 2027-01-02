@@ -1,6 +1,6 @@
 # Mind Poisoning for CHIM 4
 
-Lean CHIM `v4.0.0-beta.1` plugin (`mind-poisoning` `0.2.0-beta.4`) that updates an NPC's native CHIM 4 sentiment snapshots from:
+Lean CHIM `v4.0.0-beta.1` plugin (`mind-poisoning` `0.2.0-beta.5`) that updates an NPC's native CHIM 4 sentiment snapshots from:
 
 1. Eligible spoken gossip (NPC-to-NPC gossip about the Player or other NPCs, plus direct Player speech about NPCs; optional overhearing defaults off).
 2. Registered NPC self-reflections (`ReflectionService`), supporting both standard scoped Director requests (`multichat` 1 or 2, `conversation_id`, `connection_epoch`, `generations`, `scene_line`) and fallback requests without scope fields, plus direct solo reflections (`ReflectionService::evaluateReflection()`) backed by the hidden `plugin.mind-poisoning.solo_reflection` anchor event.

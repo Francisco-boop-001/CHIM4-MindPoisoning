@@ -69,6 +69,29 @@ $sharedBruce = [
 $expectTargets('ambiguous Bruce alias is refused', "Bruce's warning", $sharedBruce, [], []);
 $expectTargets('explicit full name survives shared Bruce alias', 'Bruce Banner spoke.', $sharedBruce, [], ['npc:21:Bruce Banner']);
 
+$titled = [
+    ['characterId' => 31, 'name' => 'Sister Charlotta'],
+    ['characterId' => 32, 'name' => 'Aunt Cass'],
+    ['characterId' => 33, 'name' => 'Elder Othreloth'],
+    ['characterId' => 34, 'name' => 'Elsa Bloodstone'],
+    ['characterId' => 35, 'name' => 'Arch-Mage Savos'],
+    ['characterId' => 36, 'name' => 'Legate Rikke'],
+];
+$expectTargets('kinship alone identifies nobody', 'My sister saw your aunt and the elder.', $titled, [], []);
+$expectTargets('kinship leaves the named subject intact', 'Your sister Elsa spoke.', $titled, [], ['npc:34:Elsa Bloodstone']);
+$expectTargets(
+    'unique names resolve without titles',
+    'Charlotta and Cass spoke to Othreloth.',
+    $titled,
+    [],
+    ['npc:31:Sister Charlotta', 'npc:32:Aunt Cass', 'npc:33:Elder Othreloth'],
+);
+$expectTargets('ranks alone identify nobody', 'The arch-mage met the legate.', $titled, [], []);
+$expectTargets('names resolve without ranks', 'Savos met Rikke.', $titled, [], ['npc:35:Arch-Mage Savos', 'npc:36:Legate Rikke']);
+$titled[] = ['characterId' => 37, 'name' => 'Lady Charlotta'];
+$expectTargets('shared name after titles is ambiguous', 'Charlotta spoke.', $titled, [], []);
+$expectTargets('full title disambiguates', 'Sister Charlotta spoke.', $titled, [], ['npc:31:Sister Charlotta']);
+
 $orphanHawke = [['characterId' => 41, 'name' => 'Hawke', 'hasActor' => false]];
 $expectTargets('same-name orphan does not block Player Hawke', 'Hawke is a good man.', $orphanHawke, ['Hawke'], ['player:-:Hawke']);
 $expectTargets(

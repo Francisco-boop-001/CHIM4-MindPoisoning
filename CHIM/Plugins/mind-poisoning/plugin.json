@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/Dwemer-Dynamics/CHIM/dev/client/docs/plugins/plugin.schema.json",
   "id": "mind-poisoning",
   "name": "Mind Poisoning",
-  "version": "0.2.0-beta.4",
+  "version": "0.2.0-beta.5",
   "description": "Updates a listener's native CHIM 4 feelings from eligible spoken gossip and registered self-reflections.",
   "authors": [
     {
